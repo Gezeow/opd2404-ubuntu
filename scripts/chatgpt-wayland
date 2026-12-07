@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+if pgrep -u "$(id -u)" -x ChatGPT >/dev/null; then
+  command -v notify-send >/dev/null && notify-send 'ChatGPT' '请先完全退出正在运行的客户端。'
+  exit 1
+fi
+test -n "${WAYLAND_DISPLAY:-}"
+unset GTK_IM_MODULE XMODIFIERS
+exec chatgpt --ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3 --disable-gpu-rasterization

@@ -1,0 +1,18 @@
+From: OPD2404 Ubuntu contributors
+Subject: [PATCH] power: sc8547: unwind on reverse lock contention
+
+Backport the nonblocking lock acquisition from Osilvfe/linux 65fe223c56b8.
+No charging limits or protection registers are changed.
+
+--- a/drivers/power/supply/sc8547.c
++++ b/drivers/power/supply/sc8547.c
+@@ -1306,7 +1306,8 @@
+ 		return 0;
+ 	}
+ 
+-	mutex_lock(&sc->lock);
++	if (!mutex_trylock(&sc->lock))
++		return -EBUSY;
+ 	if (psp == POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT) {
+ 		if (val->intval == 0) {
+ 			sc->pps_target_vbus_uv = 0;

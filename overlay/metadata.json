@@ -1,0 +1,1 @@
+{"uuid": "opd-pogo-osk@local", "name": "OnePlus Pogo Screen Keyboard", "description": "Suppress the GNOME screen keyboard when a Pogo, Bluetooth, or USB keyboard is connected.", "shell-version": ["50"], "version": 2}

@@ -1,0 +1,11 @@
+*.ko
+*.so
+*.bin
+*.mbn
+*.img
+*.zip
+*.tar.zst
+*.userdb/
+__pycache__/
+.env
+*.key

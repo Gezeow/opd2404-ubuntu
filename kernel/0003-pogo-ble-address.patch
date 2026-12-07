@@ -1,0 +1,111 @@
+--- a/drivers/input/keyboard/oneplus_pogo.c
++++ b/drivers/input/keyboard/oneplus_pogo.c
+@@ -16,6 +16,8 @@
+ #include <linux/input/mt.h>
+ #include <linux/kstrtox.h>
+ #include <linux/module.h>
++#include <linux/string.h>
++#include <linux/sysfs.h>
+ #include <linux/mutex.h>
+ #include <linux/property.h>
+ #include <linux/regulator/consumer.h>
+@@ -165,6 +167,8 @@
+ 	bool capslock_led;
+ 	bool tx_ready;
+ 	bool attached;
++	u8 ble_address[6];
++	bool has_ble_address;
+ 	bool touchpad_target_enabled;
+ 	u8 touchpad_restore_left;
+ };
+@@ -629,6 +633,48 @@
+ 	mutex_unlock(&pogo->lock);
+ }
+ 
++/*
++ * The stock keyboard reports its BLE address in little-endian byte
++ * order. Keep only the last attached keyboard, not the serial number
++ * or any pairing material. The receive path holds pogo->lock.
++ */
++static void oneplus_pogo_update_ble_address(struct oneplus_pogo *pogo,
++					   const u8 *payload, size_t len)
++{
++	size_t offset;
++	const u8 *address;
++
++	if (len < 2 || payload[1] != 0x02)
++		return;
++
++	switch (payload[0]) {
++	case 0x01:
++		offset = 3;
++		break;
++	case 0x05:
++		offset = 4;
++		break;
++	default:
++		return;
++	}
++
++	if (len < offset + sizeof(pogo->ble_address))
++		return;
++
++	address = payload + offset;
++	if (!memchr_inv(address, 0x00, sizeof(pogo->ble_address)) ||
++	    !memchr_inv(address, 0xff, sizeof(pogo->ble_address)))
++		return;
++
++	if (pogo->has_ble_address &&
++	    !memcmp(address, pogo->ble_address, sizeof(pogo->ble_address)))
++		return;
++
++	memcpy(pogo->ble_address, address, sizeof(pogo->ble_address));
++	pogo->has_ble_address = true;
++	sysfs_notify(&pogo->serdev->dev.kobj, NULL, "ble_address");
++}
++
+ static void oneplus_pogo_handle_frame(struct oneplus_pogo *pogo)
+ {
+ 	const u8 *payload;
+@@ -668,6 +714,7 @@
+ 	}
+ 	if (!pogo->attached) {
+ 		pogo->attached = true;
++		pogo->has_ble_address = false;
+ 		input_report_switch(pogo->keyboard, SW_TABLET_MODE, 0);
+ 		input_sync(pogo->keyboard);
+ 		dev_info(&pogo->serdev->dev,
+@@ -688,6 +735,7 @@
+ 		oneplus_pogo_report_touchpad(pogo, payload, payload_len);
+ 		break;
+ 	case POGO_CMD_HEARTBEAT:
++		oneplus_pogo_update_ble_address(pogo, payload, payload_len);
+ 		/*
+ 		 * Oplus power-on (sub-command 0x01) and heartbeat (0x05)
+ 		 * packets carry the persistent touchpad-disable state after the
+@@ -850,8 +898,25 @@
+ }
+ static DEVICE_ATTR_RO(attached);
+ 
++static ssize_t ble_address_show(struct device *dev,
++				struct device_attribute *attr, char *buf)
++{
++	struct oneplus_pogo *pogo = dev_get_drvdata(dev);
++	ssize_t ret;
++
++	mutex_lock(&pogo->lock);
++	if (pogo->has_ble_address)
++		ret = sysfs_emit(buf, "%pMR\n", pogo->ble_address);
++	else
++		ret = -ENODATA;
++	mutex_unlock(&pogo->lock);
++	return ret;
++}
++static DEVICE_ATTR(ble_address, 0400, ble_address_show, NULL);
++
+ static struct attribute *oneplus_pogo_attrs[] = {
+ 	&dev_attr_attached.attr,
++	&dev_attr_ble_address.attr,
+ 	&dev_attr_touchpad_enabled.attr,
+ 	NULL,
+ };
